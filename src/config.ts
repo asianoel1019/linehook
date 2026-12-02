@@ -30,6 +30,8 @@ const schema = z.object({
   HMAC_SECRET: z.string().trim().default(""),
   HMAC_ENABLED: boolDefault(true),
   HMAC_MAX_SKEW_SEC: z.coerce.number().int().nonnegative().default(300),
+  /** 嚴格 HMAC：nonce 必填且納入簽章（timestamp.nonce.body），防重放；預設 false 保留舊客戶端。 */
+  HMAC_REQUIRE_NONCE: boolDefault(false),
   WEBHOOK_TOKEN: z.string().trim().default(""),
   WEBHOOK_TOKEN_ENABLED: boolDefault(true),
   API_TOKEN: z.string().trim().default(""),
@@ -286,6 +288,7 @@ export interface Config {
   hmacSecret: string;
   hmacEnabled: boolean;
   hmacMaxSkewSec: number;
+  hmacRequireNonce: boolean;
   webhookToken: string;
   webhookTokenEnabled: boolean;
   apiToken: string;
@@ -434,6 +437,7 @@ export const config: Config = {
   hmacSecret: env.HMAC_SECRET,
   hmacEnabled: env.HMAC_ENABLED,
   hmacMaxSkewSec: env.HMAC_MAX_SKEW_SEC,
+  hmacRequireNonce: env.HMAC_REQUIRE_NONCE,
   webhookToken: env.WEBHOOK_TOKEN,
   webhookTokenEnabled: env.WEBHOOK_TOKEN_ENABLED,
   apiToken: env.API_TOKEN,

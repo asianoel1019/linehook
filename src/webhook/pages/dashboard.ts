@@ -6,6 +6,7 @@ import { page } from "../shell.js";
 export function renderDashboardHtml() {
     const body = `
 <div><span id="badge" class="badge">-</span></div>
+<div style="margin-top:6px"><span id="security-strip" class="badge">-</span></div>
 <div id="platforms" class="platform-chips" style="margin-top:10px"></div>
 <div id="qrbox" style="display:none">
   <p><b id="qr-hint"></b></p>
@@ -199,6 +200,15 @@ export function renderDashboardHtml() {
     }
 
     renderChips(platforms);
+
+    // 安全燈號（webhookAuthLevel）：red 無驗證／yellow 僅 URL token／green HMAC 或 API token。
+    var authHost = $("security-strip");
+    if (authHost) {
+      var level = data.webhookAuth || "red";
+      var note = data.webhookAuthNotice || "";
+      authHost.className = "badge " + (level === "green" ? "ok" : level === "yellow" ? "warn" : "bad");
+      authHost.textContent = "Webhook 驗證：" + level.toUpperCase() + (data.webhookStrict ? "（嚴格 nonce）" : "") + (note ? "｜" + note : "");
+    }
 
     var blocks = $("platform-blocks");
     if (active) {

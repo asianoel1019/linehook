@@ -40,14 +40,16 @@ function verifySignature(req: Request): { ok: boolean; reason?: string } {
     return { ok: false, reason: "時間戳記無效或已過期" };
   }
 
+  // 嚴格模式：nonce 必填且必須包進簽章，否則同一組 timestamp/signature 在 skew 視窗內可無限重送。
+  if (config.hmacRequireNonce && !nonce) {
+    return { ok: false, reason: "缺少 X-Nonce（已啟用嚴格 HMAC）" };
+  }
   if (nonce && seenNonces.has(nonce)) return { ok: false, reason: "重複的 nonce" };
 
   const raw = (req as RawBodyRequest).rawBody ?? Buffer.from("");
-  const expected = crypto
-    .createHmac("sha256", config.hmacSecret)
-    .update(`${timestamp}.`)
-    .update(raw)
-    .digest("hex");
+  const mac = crypto.createHmac("sha256", config.hmacSecret).update(`${timestamp}.`);
+  if (config.hmacRequireNonce) mac.update(`${nonce}.`);
+  const expected = mac.update(raw).digest("hex");
 
   if (!safeEqual(signature, expected)) return { ok: false, reason: "簽章驗證失敗" };
   // 簽章通過後才記錄 nonce，避免攻擊者用無效簽章燒掉合法 nonce。
@@ -148,6 +150,13 @@ export function webhookAuthLevel(): "red" | "yellow" | "green" {
   if (hasHmac || hasApi) return "green";
   if (hasToken) return "yellow";
   return "red";
+}
+
+/** 安全提示：HMAC 未開嚴格模式時，nonce 不進簽章、同一請求在 skew 視窗內可重放。 */
+export function webhookAuthNotice(): string {
+  if (!(config.hmacEnabled && config.hmacSecret)) return "";
+  if (config.hmacRequireNonce) return "";
+  return "HMAC 未啟用嚴格模式，nonce 未納入簽章：訊息在容許誤差內可被重送。設 HMAC_REQUIRE_NONCE=true 防重放（外部用戶端需同步把簽章改成 timestamp.nonce.body）。";
 }
 
 /**

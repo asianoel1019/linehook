@@ -27,18 +27,19 @@ export function renderSettingsHtml() {
     <div class="field"><label data-i18n="lbl_allowed_ips">允許的來源 IP</label><textarea id="allowedIps" data-i18n-ph="ph_allowed_ips" placeholder="逗號或換行分隔，留空 = 不限制"></textarea></div>
     <div class="auth-box">
     <div class="auth-box-title" data-i18n="lbl_hmac">HMAC 簽章密鑰</div>
-    <div class="field"><label data-i18n="lbl_hmac">HMAC 簽章密鑰</label><span style="display:flex;gap:8px"><input id="hmacSecret" type="text" style="flex:1"><button type="button" id="hmac-generate" data-i18n="btn_generate">隨機產生</button></span><div class="hint" data-i18n="hint_hmac">留空 = 不驗證簽章</div></div>
+    <div class="field"><label data-i18n="lbl_hmac">HMAC 簽章密鑰</label><span style="display:flex;gap:8px"><input id="hmacSecret" type="password" style="flex:1"><button type="button" id="hmac-generate" data-i18n="btn_generate">隨機產生</button></span><div class="hint" data-i18n="hint_hmac">留空 = 不驗證簽章</div></div>
     <div class="field"><label data-i18n="auth_enabled">啟用此驗證方式</label><input id="hmacEnabled" type="checkbox"><div class="hint" data-i18n="hint_auth_enabled">關閉後 HMAC 簽章不再被接受（建議只留一種驗證方式）</div></div>
     <div class="field"><label data-i18n="lbl_skew">時間戳記容許誤差（秒）</label><input id="hmacMaxSkewSec" type="number" min="0"></div>
+    <div class="field"><label>嚴格模式（防重放）</label><input id="hmacRequireNonce" type="checkbox"><div class="hint">勾選後 X-Nonce 必填且納入簽章（timestamp.nonce.body）；外部 webhook 用戶端需同步改，詳情見 README</div></div>
     </div>
     <div class="auth-box">
     <div class="auth-box-title" data-i18n="lbl_webhook_token">Webhook URL Token</div>
-    <div class="field"><label data-i18n="lbl_webhook_token">Webhook URL Token</label><span style="display:flex;gap:8px"><input id="webhookToken" type="text" style="flex:1"><button type="button" id="token-generate" data-i18n="btn_generate">隨機產生</button></span><div class="hint">供無法簽章的來源：網址帶 <code>?token=...</code> 或標頭 <code>X-Webhook-Token</code>；與 HMAC 並存時任一通過即可</div></div>
+    <div class="field"><label data-i18n="lbl_webhook_token">Webhook URL Token</label><span style="display:flex;gap:8px"><input id="webhookToken" type="password" style="flex:1"><button type="button" id="token-generate" data-i18n="btn_generate">隨機產生</button></span><div class="hint">供無法簽章的來源：網址帶 <code>?token=...</code> 或標頭 <code>X-Webhook-Token</code>；與 HMAC 並存時任一通過即可</div></div>
     <div class="field"><label data-i18n="auth_enabled">啟用此驗證方式</label><input id="webhookTokenEnabled" type="checkbox"><div class="hint" data-i18n="hint_auth_enabled">關閉後 URL Token 不再被接受（建議只留一種驗證方式）</div></div>
     </div>
     <div class="auth-box">
     <div class="auth-box-title" data-i18n="lbl_api_token">API Token（Bearer）</div>
-    <div class="field"><label data-i18n="lbl_api_token">API Token（Bearer）</label><span style="display:flex;gap:8px"><input id="apiToken" type="text" style="flex:1"><button type="button" id="api-token-generate" data-i18n="btn_generate">隨機產生</button></span><div class="hint">主 Token（僅發送權限）。呼叫 webhook 時帶 <code>Authorization: Bearer &lt;token&gt;</code>；與 HMAC / URL Token 並存時任一通過即可</div></div>
+    <div class="field"><label data-i18n="lbl_api_token">API Token（Bearer）</label><span style="display:flex;gap:8px"><input id="apiToken" type="password" style="flex:1"><button type="button" id="api-token-generate" data-i18n="btn_generate">隨機產生</button></span><div class="hint">主 Token（僅發送權限）。呼叫 webhook 時帶 <code>Authorization: Bearer &lt;token&gt;</code>；與 HMAC / URL Token 並存時任一通過即可</div></div>
     <div class="field"><label data-i18n="auth_enabled">啟用此驗證方式</label><input id="apiTokenEnabled" type="checkbox"><div class="hint" data-i18n="hint_auth_enabled">關閉後所有 Bearer Token（含多組）不再被接受（建議只留一種驗證方式）</div></div>
     <div class="field"><label data-i18n="lbl_api_tokens">多組 API Token</label><div id="apiTokens"></div><div class="hint" style="grid-column:1" data-i18n="token_hint_scopes">具名 token，可各自撤銷；與上方 API Token、HMAC、URL Token 任一通過即可</div></div>
     <div class="actions" style="margin:0 0 10px"><button type="button" id="api-token-add" data-i18n="btn_add_api_token">新增 API Token</button></div>
@@ -94,8 +95,8 @@ export function renderSettingsHtml() {
   <fieldset class="fn-panel" data-fn="telegram" data-im="telegram">
     <legend data-i18n="legend_telegram">Telegram Bot</legend>
     <div class="field"><label data-i18n="lbl_tg_enabled">啟用 Telegram Bot</label><input id="tg-enabled" type="checkbox"><div class="hint">與 LINE 可同時上線；停用後 <code>/webhook/tg</code>、<code>/tg/update</code> 回 503</div></div>
-    <div class="field"><label data-i18n="lbl_tg_bot_token">Bot Token</label><input id="tg-botToken" type="text" placeholder="123456:ABC-DEF..."><div class="hint" data-i18n="hint_tg_bot_token">向 @BotFather 申請；留空 = 停用 Telegram</div></div>
-    <div class="field"><label data-i18n="lbl_tg_secret">Webhook Secret Token</label><span style="display:flex;gap:8px"><input id="tg-secretToken" type="text" style="flex:1"><button type="button" id="tg-secret-generate" data-i18n="btn_generate">隨機產生</button></span><div class="hint" data-i18n="hint_tg_secret">設定後 Telegram 會以此密鑰傳送 update（X-Telegram-Bot-Api-Secret-Token），建議設定</div></div>
+    <div class="field"><label data-i18n="lbl_tg_bot_token">Bot Token</label><input id="tg-botToken" type="password" placeholder="123456:ABC-DEF..."><div class="hint" data-i18n="hint_tg_bot_token">向 @BotFather 申請；留空 = 停用 Telegram</div></div>
+    <div class="field"><label data-i18n="lbl_tg_secret">Webhook Secret Token</label><span style="display:flex;gap:8px"><input id="tg-secretToken" type="password" style="flex:1"><button type="button" id="tg-secret-generate" data-i18n="btn_generate">隨機產生</button></span><div class="hint" data-i18n="hint_tg_secret">設定後 Telegram 會以此密鑰傳送 update（X-Telegram-Bot-Api-Secret-Token），建議設定</div></div>
     <div class="field"><label data-i18n="lbl_tg_webhook">Webhook URL</label><input id="tg-webhookUrl" type="text" placeholder="https://example.com/tg/update"><div class="hint" data-i18n="hint_tg_webhook">對外可存取的網址，結尾固定為 /tg/update；設定後重啟會自動註冊</div></div>
     <div class="field"><label data-i18n="lbl_platform_test">連線測試</label>
       <span style="display:flex;gap:8px;align-items:center"><button type="button" data-platform-test="telegram">測試連線</button><span id="probe-telegram" class="msg"></span></span>
@@ -116,9 +117,9 @@ export function renderSettingsHtml() {
 
     <div data-wa-mode="cloud">
       <div class="field"><label data-i18n="lbl_wa_phone_id">Phone Number ID</label><input id="wa-phoneNumberId" type="text" placeholder="123456789012345"><div class="hint" data-i18n="hint_wa_phone_id">Meta 應用中的 WhatsApp 電話號碼 ID（數字）</div></div>
-      <div class="field"><label data-i18n="lbl_wa_token">Access Token</label><input id="wa-accessToken" type="text" placeholder="EAA..."><div class="hint" data-i18n="hint_wa_token">Meta 永久或臨時權杖（Bearer）；留空 = 停用 WhatsApp</div></div>
-      <div class="field"><label data-i18n="lbl_wa_verify">Webhook Verify Token</label><input id="wa-verifyToken" type="text"><div class="hint" data-i18n="hint_wa_verify">Meta Webhook 設定時自訂的驗證字串（GET 訂閱驗證用），建議設定</div></div>
-      <div class="field"><label data-i18n="lbl_wa_secret">App Secret</label><input id="wa-appSecret" type="text"><div class="hint" data-i18n="hint_wa_secret">Meta 應用密鑰，用於驗證 X-Hub-Signature-256；留空 = 不驗簽章（不建議）</div></div>
+      <div class="field"><label data-i18n="lbl_wa_token">Access Token</label><input id="wa-accessToken" type="password" placeholder="EAA..."><div class="hint" data-i18n="hint_wa_token">Meta 永久或臨時權杖（Bearer）；留空 = 停用 WhatsApp</div></div>
+      <div class="field"><label data-i18n="lbl_wa_verify">Webhook Verify Token</label><input id="wa-verifyToken" type="password"><div class="hint" data-i18n="hint_wa_verify">Meta Webhook 設定時自訂的驗證字串（GET 訂閱驗證用），建議設定</div></div>
+      <div class="field"><label data-i18n="lbl_wa_secret">App Secret</label><input id="wa-appSecret" type="password"><div class="hint" data-i18n="hint_wa_secret">Meta 應用密鑰，用於驗證 X-Hub-Signature-256；留空 = 不驗簽章（不建議）</div></div>
       <div class="field"><label data-i18n="lbl_wa_version">Graph API 版本</label><input id="wa-apiVersion" type="text" placeholder="v21.0"><div class="hint" data-i18n="hint_wa_version">預設 v21.0；Meta 若升版可於此調整</div></div>
     </div>
 
@@ -378,7 +379,7 @@ export function renderSettingsHtml() {
     name.placeholder = T("lbl_name");
     name.style.flex = "0 0 120px";
     var token = document.createElement("input");
-    token.type = "text";
+    token.type = "password";
     token.className = "at-token";
     token.value = item.token || "";
     token.placeholder = "token";
@@ -589,6 +590,7 @@ export function renderSettingsHtml() {
     $("hmacSecret").value = s.hmacSecret || "";
     $("hmacEnabled").checked = s.hmacEnabled !== false;
     $("hmacMaxSkewSec").value = s.hmacMaxSkewSec;
+    $("hmacRequireNonce").checked = !!s.hmacRequireNonce;
     $("webhookToken").value = s.webhookToken || "";
     $("webhookTokenEnabled").checked = s.webhookTokenEnabled !== false;
     $("apiToken").value = s.apiToken || "";
@@ -737,6 +739,7 @@ export function renderSettingsHtml() {
       hmacSecret: $("hmacSecret").value,
       hmacEnabled: $("hmacEnabled").checked,
       hmacMaxSkewSec: Number($("hmacMaxSkewSec").value),
+      hmacRequireNonce: $("hmacRequireNonce").checked,
       webhookToken: $("webhookToken").value,
       webhookTokenEnabled: $("webhookTokenEnabled").checked,
       apiToken: $("apiToken").value,

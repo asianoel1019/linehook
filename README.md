@@ -188,6 +188,7 @@ npm run typecheck
 | `AUTH_PATH` | `./data/auth.json` | 於網頁「變更密碼」後，新密碼（scrypt 雜湊）儲存位置；存在時覆蓋 `STATUS_USER` / `STATUS_PASS` |
 | `LANGUAGE` | `zh` | 介面語言初始值（`zh` / `en` / `ja`）；之後可在側欄切換，存於 `settings.json` |
 | `TIMEZONE` | `Asia/Taipei` | IANA 時區；影響 log 時間與技能（如「今天」判斷），可在 `/settings` 修改 |
+| `HMAC_REQUIRE_NONCE` | `false` | 嚴格 HMAC：`X-Nonce` 必填且納入簽章（`timestamp.nonce.body`），防重放；開啟後外部 webhook 用戶端要同步改（見下方 curl 範例） |
 
 ### `/settings` 可線上修改
 
@@ -329,6 +330,8 @@ TS=$(date +%s%3N 2>/dev/null || echo $(( $(date +%s) * 1000 )))
 NONCE=$(openssl rand -hex 16)
 
 # 3) 簽章 = HMAC-SHA256(SECRET, "timestamp.body")
+#    若設了 HMAC_REQUIRE_NONCE=true，改成 "timestamp.nonce.body"：
+#    SIG=$(printf '%s.%s.%s' "$TS" "$NONCE" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $NF}')
 SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $NF}')
 
 # 4) 送出

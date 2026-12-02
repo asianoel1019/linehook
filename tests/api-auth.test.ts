@@ -17,6 +17,7 @@ const stubLine = {
 const saved = {
   hmacSecret: config.hmacSecret,
   hmacEnabled: config.hmacEnabled,
+  hmacRequireNonce: config.hmacRequireNonce,
   webhookToken: config.webhookToken,
   webhookTokenEnabled: config.webhookTokenEnabled,
   apiToken: config.apiToken,
@@ -50,6 +51,7 @@ before(async () => {
 after(async () => {
   config.hmacSecret = saved.hmacSecret;
   config.hmacEnabled = saved.hmacEnabled;
+  config.hmacRequireNonce = saved.hmacRequireNonce;
   config.webhookToken = saved.webhookToken;
   config.webhookTokenEnabled = saved.webhookTokenEnabled;
   config.apiToken = saved.apiToken;
@@ -199,6 +201,32 @@ describe("驗證方式開關", () => {
       assert.equal(res.status, 400);
     } finally {
       resetBaseline();
+    }
+  });
+
+  it("嚴格 HMAC：nonce 納入簽章、缺 nonce 與重送都被拒", async () => {
+    const crypto = await import("node:crypto");
+    config.hmacSecret = "hmac-secret";
+    config.hmacRequireNonce = true;
+    try {
+      const body = "{}";
+      const ts = String(Date.now());
+      const nonce = "nonce-abc-12345";
+      const sign = (msg: string): string => crypto.createHmac("sha256", "hmac-secret").update(msg).digest("hex");
+      // 新格式通過（body 錯誤回 400 代表驗證已過）
+      const ok = await postWebhook({ "X-Timestamp": ts, "X-Signature": sign(`${ts}.${nonce}.${body}`), "X-Nonce": nonce });
+      assert.equal(ok.status, 400);
+      // 同一 nonce 重送被拒
+      const replay = await postWebhook({ "X-Timestamp": ts, "X-Signature": sign(`${ts}.${nonce}.${body}`), "X-Nonce": nonce });
+      assert.equal(replay.status, 403);
+      // 缺 nonce 被拒
+      const missing = await postWebhook({ "X-Timestamp": ts, "X-Signature": sign(`${ts}.${nonce}.${body}`) });
+      assert.equal(missing.status, 403);
+      // 舊格式簽章（nonce 沒進簽章）被拒
+      const legacy = await postWebhook({ "X-Timestamp": ts, "X-Signature": sign(`${ts}.${body}`), "X-Nonce": "fresh-nonce-xyz" });
+      assert.equal(legacy.status, 403);
+    } finally {
+      config.hmacRequireNonce = false;
     }
   });
 

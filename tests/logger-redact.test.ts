@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { config } from "../src/config.js";
 import { logger, backfillRecentLogs } from "../src/logger.js";
 import { resetRedactCache, redactText } from "../src/redact.js";
+import { nowIso } from "../src/time.js";
 
 const SECRET = "super-secret-value-12345";
 const saved = {
@@ -57,7 +58,7 @@ describe("secret 遮蔽（log 檔與回填）", () => {
 
   it("從檔回填也遮蔽（舊版留下的原文不會撿回記憶體）", () => {
     // 模擬舊版寫入的原文行（今天日期前綴才會被回填讀到）。
-    const today = new Date().toISOString().slice(0, 10);
+    const today = nowIso().slice(0, 10);
     writeFileSync(config.logFile, `[${today}T00:00:00.000Z] INFO legacy token ${SECRET}\n`, "utf8");
     const n = backfillRecentLogs();
     assert.equal(n, 1);

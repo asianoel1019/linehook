@@ -41,6 +41,7 @@ const settingsSchema = z.object({
   hmacSecret: z.string().trim().default(""),
   hmacEnabled: z.boolean().default(true),
   hmacMaxSkewSec: z.coerce.number().int().nonnegative().default(300),
+  hmacRequireNonce: z.boolean().default(false),
   webhookToken: z.string().trim().default(""),
   webhookTokenEnabled: z.boolean().default(true),
   apiToken: z.string().trim().default(""),
@@ -260,6 +261,7 @@ export function currentSettings(): EditableSettings {
     hmacSecret: config.hmacSecret,
     hmacEnabled: config.hmacEnabled,
     hmacMaxSkewSec: config.hmacMaxSkewSec,
+    hmacRequireNonce: config.hmacRequireNonce,
     webhookToken: config.webhookToken,
     webhookTokenEnabled: config.webhookTokenEnabled,
     apiToken: config.apiToken,
@@ -375,6 +377,7 @@ function apply(settings: EditableSettings): void {
   config.hmacSecret = settings.hmacSecret;
   config.hmacEnabled = settings.hmacEnabled;
   config.hmacMaxSkewSec = settings.hmacMaxSkewSec;
+  config.hmacRequireNonce = settings.hmacRequireNonce;
   config.webhookToken = settings.webhookToken;
   config.webhookTokenEnabled = settings.webhookTokenEnabled;
   config.apiToken = settings.apiToken;
