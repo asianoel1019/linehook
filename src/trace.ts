@@ -4,6 +4,7 @@ import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { rotateIfNeeded } from "./rotate.js";
 import { currentExecContext, runWithExecContext } from "./exec-context.js";
+import { redactText } from "./redact.js";
 
 /**
  * P2 端到端鏈路追蹤：一則收訊就是一條 trace（收到 → 判中哪些技能 → 轉發到哪 → 哪個失敗）。
@@ -65,7 +66,8 @@ export function startTrace(platform: string, chat: string, from: string, text: s
     platform,
     chat,
     from,
-    text: String(text ?? "").slice(0, 120),
+    // 訊息內文可能含憑證；寫入前遮蔽（與 log／audit 一致）。
+    text: redactText(String(text ?? "")).slice(0, 120),
     events: [],
   });
   return traceId;
@@ -82,7 +84,7 @@ export function traceEvent(kind: string, fields: { skill?: string; detail?: stri
     t: Date.now(),
     kind,
     ...(fields.skill ? { skill: fields.skill } : {}),
-    ...(fields.detail ? { detail: String(fields.detail).slice(0, 200) } : {}),
+    ...(fields.detail ? { detail: redactText(String(fields.detail)).slice(0, 200) } : {}),
     ...(fields.ok === undefined ? {} : { ok: fields.ok }),
   });
 }

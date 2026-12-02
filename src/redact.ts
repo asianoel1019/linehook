@@ -38,6 +38,10 @@ function knownSecrets(): string[] {
   };
   add(config.webhookToken);
   add(config.apiToken);
+  add(config.hmacSecret);
+  add(config.globalLlm?.apiKey);
+  add(config.sttApiKey);
+  add(process.env.MEDIA_SIGN_SECRET);
   for (const t of config.apiTokens ?? []) add((t as { token?: unknown })?.token);
   add(config.line?.official?.channelAccessToken);
   add(config.line?.official?.channelSecret);

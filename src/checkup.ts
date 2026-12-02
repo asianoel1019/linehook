@@ -107,11 +107,18 @@ function checkScheduler(): CheckItem {
   try {
     let jobs = 0;
     let pending = 0;
+    let failed = 0;
+    const failedSamples: string[] = [];
     const plats: string[] = [];
     for (const svc of listServices()) {
       const list = svc.listScheduled();
       jobs += list.length;
       plats.push(svc.platform);
+      for (const job of list) {
+        if (!job.lastError) continue;
+        failed++;
+        if (failedSamples.length < 3) failedSamples.push(`${job.summary || job.id}：${job.lastError}`);
+      }
       try {
         pending += svc.getQueueStats().pending;
       } catch {
@@ -120,9 +127,11 @@ function checkScheduler(): CheckItem {
     }
     return {
       id: "scheduler",
-      ok: true,
+      // 有失敗保留的任務（lastError）就是異常，不能一律 ok:true。
+      ok: failed === 0,
       name: tr(lang(), "ck_scheduler"),
-      detail: `${plats.join("、") || "—"}：${jobs} ${tr(lang(), "ck_jobs")}，${tr(lang(), "ck_queue")} ${pending}`,
+      detail: `${plats.join("、") || "—"}：${jobs} ${tr(lang(), "ck_jobs")}，${tr(lang(), "ck_queue")} ${pending}` +
+        (failed > 0 ? `；失敗 ${failed}：${failedSamples.join("、")}` : ""),
       fix: tr(lang(), "fix_scheduler"),
     };
   } catch (error) {
@@ -191,7 +200,8 @@ function checkOutbound(): CheckItem {
   if (degraded.length > 0) parts.push(`${tr(lang(), "ck_degraded")}: ${degraded.join("、")}`);
   return {
     id: "outbound",
-    ok: true,
+    // 有被封鎖或降級的主機就是異常（政策是否 enforcing 不影響這點）。
+    ok: blocked.length === 0 && degraded.length === 0,
     name: tr(lang(), "ck_outbound"),
     detail: parts.join("；"),
     fix: tr(lang(), "fix_outbound"),

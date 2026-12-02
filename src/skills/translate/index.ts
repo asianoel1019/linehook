@@ -61,6 +61,45 @@ function hasCjk(text: string): boolean {
   return /[\u3040-\u30ff\u3400-\u9fff]/.test(text);
 }
 
+/** 語言詞的正則：ASCII 短碼加 word boundary，避免 "en" 命中 "friend"。 */
+function langRe(word: string, flags: string): RegExp {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const ascii = /^[a-z-]+$/i.test(word);
+  return new RegExp(ascii ? `\\b${escaped}\\b` : escaped, flags);
+}
+
+/**
+ * 從使用者文字找出來源／目標語言。
+ * 關鍵：按「文字出現位置」而非 LANG_WORDS 的陣列順序——
+ * 「把英文翻成中文」要翻成中文，不是英文（舊碼照陣列順序永遠選到英文）。
+ * 最後一個語言詞是目標；有兩個以上不同語言時第一個是來源。
+ */
+export function detectLanguages(input: string): { to: string; from: string; rest: string } {
+  const raw: Array<{ code: string; index: number; len: number }> = [];
+  for (const lang of LANG_WORDS) {
+    for (const word of lang.words) {
+      const re = langRe(word, "ig");
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(input)) !== null) raw.push({ code: lang.code, index: m.index, len: word.length });
+    }
+  }
+  // 長詞先保留，被覆蓋的短詞丟掉（「簡體中文」裡的「中文」不能再算 zh-TW）。
+  raw.sort((a, b) => a.index - b.index || b.len - a.len);
+  const hits: typeof raw = [];
+  for (const h of raw) {
+    if (hits.some((k) => h.index < k.index + k.len && k.index < h.index + h.len)) continue;
+    hits.push(h);
+  }
+  // 移除所有語言詞（長詞先，避免「簡體中文」被「中文」拆掉）。
+  let rest = input;
+  const words = [...new Set(LANG_WORDS.flatMap((l) => l.words))].sort((a, b) => b.length - a.length);
+  for (const w of words) rest = rest.replace(langRe(w, "ig"), " ");
+  hits.sort((a, b) => a.index - b.index);
+  const to = hits.length > 0 ? hits[hits.length - 1].code : "";
+  const from = hits.length >= 2 && hits[0].code !== to ? hits[0].code : "";
+  return { to, from, rest: rest.replace(/\s+/g, " ").trim() };
+}
+
 const translateSkill: SkillDefinition = {
   id: "translate",
   name: "翻譯",
@@ -92,17 +131,10 @@ const translateSkill: SkillDefinition = {
     }
   },
   async run(ctx: SkillContext): Promise<void> {
-    let rest = ctx.args.replace(/請幫忙|請幫|幫忙|查詢|查一下|幫我|翻譯|翻成|翻|譯成|譯|的|成/g, " ");
-    let to = "";
-    for (const lang of LANG_WORDS) {
-      const hit = lang.words.find((w) => new RegExp(w, "i").test(rest));
-      if (hit) {
-        to = lang.code;
-        rest = rest.replace(new RegExp(hit, "ig"), " ");
-        break;
-      }
-    }
-    const text = rest.replace(/\s+/g, " ").trim();
+    const prepared = ctx.args.replace(/請幫忙|請幫|幫忙|查詢|查一下|幫我|翻譯|翻成|翻|譯成|譯|的|成/g, " ");
+    const detected = detectLanguages(prepared);
+    let to = detected.to;
+    const text = detected.rest;
     if (!text) {
       await ctx.reply("請提供要翻譯的內容與目標語言，例如：阿寶請幫忙 翻譯 你好 英文");
       return;
@@ -111,7 +143,7 @@ const translateSkill: SkillDefinition = {
 
     let result: { text: string; from: string } | null = null;
     let err = "";
-    for (const fn of [() => viaGoogle(text, to), () => viaMyMemory(text, to, "auto")]) {
+    for (const fn of [() => viaGoogle(text, to), () => viaMyMemory(text, to, detected.from || "auto")]) {
       try {
         result = await fn();
         break;

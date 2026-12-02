@@ -185,14 +185,14 @@ describe("dispatchIncoming", () => {
     assert.deepEqual(d.replies, []);
   });
 
-  it("有前綴時意圖路由用前綴後文字（助理名不污染參數）", async () => {
+  it("有前綴且明確觸發詞＋? → 走 Layer 2 用法（不被自然意圖攔走）", async () => {
     const d = makeDeps();
     config.commands.enabled = false;
     config.skills = [{ id: "ybike", enabled: true, trigger: "", allowedUsers: [], config: { tdxClientId: "id", tdxClientSecret: "sec" } }];
     await dispatchIncoming(msg("阿寶請幫忙 YouBike ?", { messageId: "intent-prefix-1" }), d);
     assert.equal(d.replies.length, 1);
-    assert.match(d.replies[0], /請指定站名/);
-    assert.doesNotMatch(d.replies[0], /阿寶/);
+    // 用法說明本来就會示範「阿寶請幫忙 …」，不能拿助理名當污染判斷。
+    assert.match(d.replies[0], /用法|YouBike/);
   });
 
   it("有前綴換算句照樣直達", async () => {
@@ -455,6 +455,89 @@ describe("dispatchIncoming", () => {
     } finally {
       globalThis.fetch = savedFetch;
       config.cachePath = savedCache;
+    }
+  });
+  it("!send 在指令白名單空白時拒絕（避免任何人借 bot 亂送）", async () => {
+    const d = makeDeps();
+    config.commands.enabled = true;
+    config.commands.allowFrom = [];
+    config.skills = [];
+    await dispatchIncoming(msg("!send victim hi", { messageId: "cmd-send-no-allow" }), d);
+    assert.deepEqual(d.enqueued, []);
+    assert.match(d.replies.join(""), /白名單/);
+  });
+});
+
+describe("無前綴捷徑不搶明確呼叫的技能", () => {
+  const savedFetch = globalThis.fetch;
+
+  it("提醒 + CI100 航班 → 走 remind，不被航班動態攔走", async () => {
+    config.skills = [
+      { id: "remind", enabled: true, trigger: "", allowedUsers: [], config: {}, triggerEnabled: true },
+      { id: "flight-status", enabled: true, trigger: "", allowedUsers: [], config: { tdxClientId: "id", tdxClientSecret: "sec" }, triggerEnabled: true },
+    ];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }));
+      }
+      return new Response(JSON.stringify([]));
+    }) as typeof fetch;
+    try {
+      const d = makeDeps();
+      await dispatchIncoming(msg("阿寶請幫忙 提醒 CI100 航班", { messageId: "shortcut-remind" }), d);
+      assert.equal(d.replies.length, 1);
+      assert.doesNotMatch(d.replies[0], /查不到 CI100/);
+      assert.match(d.replies[0], /提醒|example|請提供/i);
+    } finally {
+      globalThis.fetch = savedFetch;
+    }
+  });
+
+  it("摘要 + 100美金等於台幣 → 走 summarize，不被匯率攔走", async () => {
+    config.skills = [
+      { id: "summarize", enabled: true, trigger: "", allowedUsers: [], config: {}, triggerEnabled: true },
+      { id: "exchange-rate", enabled: true, trigger: "", allowedUsers: [], config: {}, triggerEnabled: true },
+    ];
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ result: "success", rates: { TWD: 30 } }))) as typeof fetch;
+    try {
+      const d = makeDeps();
+      await dispatchIncoming(msg("阿寶請幫忙 摘要 100美金等於台幣", { messageId: "shortcut-summarize" }), d);
+      assert.equal(d.replies.length, 1);
+      assert.match(d.replies[0], /請提供網址/);
+      assert.doesNotMatch(d.replies[0], /匯率|USD/);
+    } finally {
+      globalThis.fetch = savedFetch;
+    }
+  });
+
+  it("向後相容：沒有其它技能開頭時，換算與航班捷徑照常", async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("openid-connect/token")) {
+        return new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }));
+      }
+      if (url.includes("yahoo")) return new Response(JSON.stringify({ result: "success", rates: { TWD: 30 } }));
+      return new Response(JSON.stringify([]));
+    }) as typeof fetch;
+    try {
+      config.skills = [
+        { id: "exchange-rate", enabled: true, trigger: "", allowedUsers: [], config: {}, triggerEnabled: true },
+      ];
+      const fx = makeDeps();
+      await dispatchIncoming(msg("阿寶請幫忙 100美金等於台幣", { messageId: "shortcut-fx" }), fx);
+      assert.equal(fx.replies.length, 1);
+
+      config.skills = [
+        { id: "flight-status", enabled: true, trigger: "", allowedUsers: [], config: { tdxClientId: "id", tdxClientSecret: "sec" }, triggerEnabled: true },
+      ];
+      const fl = makeDeps();
+      await dispatchIncoming(msg("阿寶請幫忙 航班 JX715", { messageId: "shortcut-flight" }), fl);
+      assert.equal(fl.replies.length, 1);
+      assert.match(fl.replies[0], /查不到 JX715/);
+    } finally {
+      globalThis.fetch = savedFetch;
     }
   });
 });

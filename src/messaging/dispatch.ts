@@ -21,6 +21,9 @@ import {
   recordLastRun,
 } from "../schedules-meta.js";
 
+/** 無前綴捷徑自身的技能：rest 開頭命中它們時不算「別人呼叫」，捷徑照常生效。 */
+const SHORTCUT_SKILL_IDS = new Set(["exchange-rate", "crypto", "flight-status"]);
+
 /** 無前綴自然意圖門檻（分數＝命中關鍵字去重後長度加總；群組更嚴）。 */
 export const NATURAL_INTENT_THRESHOLD = 4;
 export const NATURAL_INTENT_THRESHOLD_GROUP = 6;
@@ -1022,6 +1025,21 @@ async function runSkills(
   // 避免助理名污染技能參數（「阿寶請幫忙 YouBike ?」的 args 該是 ? 而不是全文）。
   const intentText = hasPrefix && rest ? rest : text;
 
+  // 有助理前綴且 rest 開頭命中「其它技能」的有效觸發詞 → 使用者已明確呼叫該技能，
+  // 無前綴捷徑（匯率/加密/航班/自然意圖）不得攔走（「阿寶 提醒 CI100 航班」 previously
+  // 被航班動態吃掉，remind 完全沒執行）。捷徑自身的三個技能不列入，
+  // 否則「航班 JX715」「100美金等於台幣」會被自己的觸發詞擋掉。
+  const claimedByOtherSkill =
+    hasPrefix &&
+    !!rest &&
+    config.skills.some((entry) => {
+      if (!entry.enabled || SHORTCUT_SKILL_IDS.has(entry.id)) return false;
+      const def = getSkill(entry.id);
+      if (!def || effectiveMode(entry, def) !== "assistant") return false;
+      return effectiveTriggers(entry, def).some((t) => rest.startsWith(t.text));
+    });
+
+  if (!claimedByOtherSkill) {
   // 無前綴意圖：匯率／幣價自然換算（「100美金等於台幣」「0.5比特幣值多少」）。
   // AI 對話模式內不搶（模式訊息優先走 AI）；停用或白名單不符時靜默略過。
   {
@@ -1079,6 +1097,7 @@ async function runSkills(
       }
     }
   }
+  } // !claimedByOtherSkill
 
   // 前綴觸發：先收集全部命中再仲裁（any 模式照舊全執行；前綴命中只取其一）。
   // 最長觸發詞勝出（「倒數計時」贏「倒數」）；同長度取設定順序第一個並記 warn。
@@ -1200,6 +1219,13 @@ async function runCommand(text: string, chat: string, fromMid: string, deps: Dis
     } else if (command === "id") {
       await deps.replyTo(chat, `chat=${chat}\nfrom=${fromMid}`);
     } else if (command === "send") {
+      // send 會以 bot 身份寄給任意 target；allowFrom 空白時等于對所有人開放，
+      // 管理員打開指令功能卻忘了填白名單就会出事——這裡要求明確白名單。
+      const allow = config.commands.allowFrom.map((s) => String(s).trim()).filter(Boolean);
+      if (allow.length === 0) {
+        await deps.replyTo(chat, "send 指令需先在設定頁填寫指令白名單（allowFrom）才能使用。");
+        return;
+      }
       const sep = args.indexOf(" ");
       if (sep <= 0) {
         await deps.replyTo(chat, "用法：send <對象> <訊息>");

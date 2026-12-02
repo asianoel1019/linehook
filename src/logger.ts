@@ -31,8 +31,10 @@ function write(level: LogLevel, message: string, meta?: Record<string, unknown>)
     buffer.splice(0, buffer.length - config.logLimit);
   }
 
-  const suffix = meta ? ` ${JSON.stringify(meta)}` : "";
-  const line = `[${entry.time}] ${level.toUpperCase()} ${message}${suffix}`;
+  // P1-3：console 與落檔也要用遮蔽後的版本（entry 已完成 redactText），
+  // 不能用原始 message/meta——否則憑證只遮到記憶體，檔案與終端機還是原文。
+  const suffix = entry.meta ? ` ${JSON.stringify(entry.meta)}` : "";
+  const line = `[${entry.time}] ${level.toUpperCase()} ${entry.message}${suffix}`;
   if (level === "error") console.error(line);
   else console.log(line);
 
@@ -89,7 +91,14 @@ function parseLogLine(line: string): LogEntry | null {
       // 留著當純文字
     }
   }
-  return { time: m[1], level: m[2].toLowerCase() as LogLevel, message, ...(meta ? { meta } : {}) };
+  // 從檔讀回（開機回填）也要遮蔽：歷史 log 可能是舊版寫入的原文，
+  // 不遮的話重啟後 dashboard 又把憑證撿回記憶體。
+  return {
+    time: m[1],
+    level: m[2].toLowerCase() as LogLevel,
+    message: redactText(message),
+    ...(meta ? { meta: JSON.parse(redactText(JSON.stringify(meta))) as Record<string, unknown> } : {}),
+  };
 }
 
 /** 從單一落檔讀今日條目（由舊到新，最多 want 筆；邊讀邊丟頭，大檔不爆內存）。 */

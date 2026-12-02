@@ -31,13 +31,23 @@ export const COINS: Record<string, { id: string; name: string }> = {
   shib: { id: "shiba-inu", name: "柴犬幣" },
 };
 
-export function resolveCoin(args: string): { id: string; name: string } {
-  const text = args.toLowerCase();
-  const keys = Object.keys(COINS).sort((a, b) => b.length - a.length);
-  for (const k of keys) {
-    if (text.includes(k.toLowerCase())) return COINS[k];
+/** 幣名命中＋出現位置（純函式，供測試）。長詞先收集以吃掉子串，再按位置排序。 */
+function coinHits(text: string): Array<{ key: string; index: number }> {
+  const lower = text.toLowerCase();
+  const hits: Array<{ key: string; index: number }> = [];
+  for (const k of Object.keys(COINS).sort((a, b) => b.length - a.length)) {
+    const idx = lower.indexOf(k.toLowerCase());
+    if (idx < 0) continue;
+    // 已被更長且重疊的幣名吃掉就跳過（如「以太幣」裡的「幣」單獨不成詞，主要防短碼重疊）。
+    if (hits.some((h) => idx < h.index + h.key.length && h.index < idx + k.length)) continue;
+    hits.push({ key: k, index: idx });
   }
-  return COINS["比特幣"];
+  return hits.sort((a, b) => a.index - b.index || b.key.length - a.key.length);
+}
+
+export function resolveCoin(args: string): { id: string; name: string } {
+  const hit = coinHits(args)[0];
+  return hit ? COINS[hit.key] : COINS["比特幣"];
 }
 
 export interface CoinHit {
@@ -48,12 +58,8 @@ export interface CoinHit {
 
 /** 嚴格找幣：有明確提到才回；找不到回 null（不做預設，供無前綴偵測用）。 */
 export function findCoinStrict(text: string): CoinHit | null {
-  const lower = text.toLowerCase();
-  const keys = Object.keys(COINS).sort((a, b) => b.length - a.length);
-  for (const k of keys) {
-    if (lower.includes(k.toLowerCase())) return { key: k, ...COINS[k] };
-  }
-  return null;
+  const hit = coinHits(text)[0];
+  return hit ? { key: hit.key, ...COINS[hit.key] } : null;
 }
 
 const CRYPTO_KEYWORDS = ["等於", "值多少", "多少錢", "換算", "折合", "價格", "報價", "現在多少", "漲", "跌", "走勢"];
