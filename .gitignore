@@ -5,6 +5,7 @@ settings.json
 storage.json
 data/
 logs/
+audit.jsonl
 library/
 # scripts/ 僅納入建置用腳本（其餘為本機工具，維持忽略）
 scripts/*

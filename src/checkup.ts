@@ -147,18 +147,37 @@ function checkScheduler(): CheckItem {
 
 function checkStorage(): CheckItem {
   try {
-    const dir = dirname(config.schedulesPath);
-    mkdirSync(dir, { recursive: true });
-    const probe = join(dir, `.writetest-${process.pid}`);
-    writeFileSync(probe, "ok", "utf8");
-    const back = readFileSync(probe, "utf8");
-    rmSync(probe, { force: true });
-    const ok = back === "ok";
+    // 不只測排程目錄：設定／資料庫／上傳／log／session 都要能寫，
+    // 否則容器與 host 掛載不一致時會「改了設定卻沒生效」。
+    const targets: Array<[string, string]> = [
+      ["schedules", dirname(config.schedulesPath)],
+      ["settings", dirname(config.settingsPath)],
+      ["db", dirname(config.dbPath)],
+      ["uploads", config.uploadsPath],
+      ["log", dirname(config.logFile)],
+      ["session", dirname(config.line.storagePath)],
+    ];
+    const failed: string[] = [];
+    const seen = new Set<string>();
+    for (const [label, dir] of targets) {
+      if (!dir || seen.has(dir)) continue;
+      seen.add(dir);
+      try {
+        mkdirSync(dir, { recursive: true });
+        const probe = join(dir, `.writetest-${process.pid}-${label}`);
+        writeFileSync(probe, "ok", "utf8");
+        const back = readFileSync(probe, "utf8");
+        rmSync(probe, { force: true });
+        if (back !== "ok") failed.push(label);
+      } catch {
+        failed.push(label);
+      }
+    }
     return {
       id: "storage",
-      ok,
+      ok: failed.length === 0,
       name: tr(lang(), "ck_storage"),
-      detail: dir,
+      detail: failed.length === 0 ? `${seen.size} 個目錄皆可寫` : `不可寫：${failed.join("、")}`,
       fix: tr(lang(), "fix_storage"),
     };
   } catch (error) {

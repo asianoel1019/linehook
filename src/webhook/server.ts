@@ -73,6 +73,7 @@ import {
   requireSessionOrApi,
   verifyWebhookAuth,
   webhookAuthEnabled,
+  webhookAuthLevel,
   type RawBodyRequest,
 } from "../middleware/hmac.js";
 import { getMessages, reloadMessages, searchMessages, purgeMessages } from "../messages.js";
@@ -661,6 +662,8 @@ export function createServer(line: IMessagingService): express.Express {
     }
     res.json({
       state: getState(),
+      // 安全燈號：red＝無驗證、yellow＝僅 URL token、green＝HMAC/API token。
+      webhookAuth: webhookAuthLevel(),
       logs: logger.getRecent(),
       targets: svc.listTargets(),
       queue: svc.getQueueStats(),

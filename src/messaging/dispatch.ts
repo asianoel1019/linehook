@@ -24,6 +24,20 @@ import {
 /** 無前綴捷徑自身的技能：rest 開頭命中它們時不算「別人呼叫」，捷徑照常生效。 */
 const SHORTCUT_SKILL_IDS = new Set(["exchange-rate", "crypto", "flight-status"]);
 
+/**
+ * rest 開頭是否命中「其它已啟用技能」的有效觸發詞（含別名）。
+ * 真實管線與規則模擬器共用，避免兩邊對「誰會被呼叫」判斷漂移。
+ */
+export function prefixClaimsOtherSkill(rest: string): boolean {
+  if (!rest) return false;
+  return config.skills.some((entry) => {
+    if (!entry.enabled || SHORTCUT_SKILL_IDS.has(entry.id)) return false;
+    const def = getSkill(entry.id);
+    if (!def || effectiveMode(entry, def) !== "assistant") return false;
+    return effectiveTriggers(entry, def).some((t) => rest.startsWith(t.text));
+  });
+}
+
 /** 無前綴自然意圖門檻（分數＝命中關鍵字去重後長度加總；群組更嚴）。 */
 export const NATURAL_INTENT_THRESHOLD = 4;
 export const NATURAL_INTENT_THRESHOLD_GROUP = 6;
@@ -123,9 +137,14 @@ const WINDOW_MS = 60_000;
 const MAX_BUCKETS = 5000;
 const skillHits = new Map<string, number[]>();
 
-function skillThrottled(skillId: string, chat: string): boolean {
+/** 限流 key 含平台／對話／使用者：同一群組一人吃光額度不該連累別人，跨平台同 chat id 也不共享。 */
+function skillThrottleKey(skillId: string, chat: string, fromMid: string, platform: string): string {
+  return `${platform}:${chat}:${fromMid}:${skillId}`;
+}
+
+function skillThrottled(skillId: string, chat: string, fromMid: string, platform: string): boolean {
   const limit = SKILL_RATE_LIMIT_STRICT[skillId] ?? SKILL_RATE_LIMIT_DEFAULT;
-  const key = `${skillId}:${chat}`;
+  const key = skillThrottleKey(skillId, chat, fromMid, platform);
   const now = Date.now();
   const times = (skillHits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
   if (times.length >= limit) {
@@ -142,10 +161,10 @@ function skillThrottled(skillId: string, chat: string): boolean {
 }
 
 /** 唯讀版限流檢查（規則模擬器用）：只報當下是否已超額，不累計。 */
-export function isSkillThrottledNow(skillId: string, chat: string): boolean {
+export function isSkillThrottledNow(skillId: string, chat: string, fromMid = "", platform = ""): boolean {
   const limit = SKILL_RATE_LIMIT_STRICT[skillId] ?? SKILL_RATE_LIMIT_DEFAULT;
   const now = Date.now();
-  const times = (skillHits.get(`${skillId}:${chat}`) ?? []).filter((t) => now - t < WINDOW_MS);
+  const times = (skillHits.get(skillThrottleKey(skillId, chat, fromMid, platform)) ?? []).filter((t) => now - t < WINDOW_MS);
   return times.length >= limit;
 }
 
@@ -737,7 +756,7 @@ async function runMatchedSkill(
   deps: DispatchDeps,
 ): Promise<void> {
   const { text, args, chat, fromName, fromMid, images, location } = msg;
-  if (skillThrottled(skill.id, chat)) {
+  if (skillThrottled(skill.id, chat, fromMid, deps.platform)) {
     logger.warn("技能觸發過於頻繁，已略過", { skill: skill.id, chat });
     recordMetric("skill_exec_total", 1, { skill: skill.id, result: "throttled" });
     return;
@@ -1029,15 +1048,7 @@ async function runSkills(
   // 無前綴捷徑（匯率/加密/航班/自然意圖）不得攔走（「阿寶 提醒 CI100 航班」 previously
   // 被航班動態吃掉，remind 完全沒執行）。捷徑自身的三個技能不列入，
   // 否則「航班 JX715」「100美金等於台幣」會被自己的觸發詞擋掉。
-  const claimedByOtherSkill =
-    hasPrefix &&
-    !!rest &&
-    config.skills.some((entry) => {
-      if (!entry.enabled || SHORTCUT_SKILL_IDS.has(entry.id)) return false;
-      const def = getSkill(entry.id);
-      if (!def || effectiveMode(entry, def) !== "assistant") return false;
-      return effectiveTriggers(entry, def).some((t) => rest.startsWith(t.text));
-    });
+  const claimedByOtherSkill = hasPrefix && !!rest && prefixClaimsOtherSkill(rest);
 
   if (!claimedByOtherSkill) {
   // 無前綴意圖：匯率／幣價自然換算（「100美金等於台幣」「0.5比特幣值多少」）。
@@ -1048,7 +1059,7 @@ async function runSkills(
     const conv = fx
       ? { skillId: "exchange-rate", args: conversionArgs(fx) }
       : cx
-        ? { skillId: "crypto", args: `${cx.coin.key} ${cx.amount ?? ""}`.trim() }
+        ? { skillId: "crypto", args: `${cx.coin.key} ${cx.amount ?? ""} ${cx.target}`.trim() }
         : null;
     if (conv) {
       const entry = config.skills.find((s) => s.id === conv.skillId);

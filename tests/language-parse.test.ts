@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { detectLanguages } from "../src/skills/translate/index.js";
-import { findCoinStrict, resolveCoin } from "../src/skills/crypto/index.js";
+import { findCoinStrict, resolveCoin, formatCryptoReply } from "../src/skills/crypto/index.js";
 
 describe("翻譯語言解析（按文字位置）", () => {
   it("把英文翻成中文 → to 是中文、from 是英文", () => {
@@ -54,5 +54,14 @@ describe("加密幣解析（按文字位置）", () => {
   it("單一幣別照舊", () => {
     assert.equal(findCoinStrict("2 eth 多少台幣")?.key, "eth");
     assert.equal(findCoinStrict("隨便打") , null);
+  });
+
+  it("明確目標幣別放在回覆最前面（美金 vs 台幣不同）", () => {
+    const p = { twd: 100000, usd: 3000, twd_24h_change: 1, usd_24h_change: 1 };
+    const twd = formatCryptoReply("以太幣", p, 2, "TWD");
+    const usd = formatCryptoReply("以太幣", p, 2, "USD");
+    assert.ok(twd.indexOf("NT$") < twd.indexOf("US$"));
+    assert.ok(usd.indexOf("US$") < usd.indexOf("NT$"));
+    assert.notEqual(twd, usd);
   });
 });

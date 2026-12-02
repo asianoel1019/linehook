@@ -262,6 +262,26 @@ function stage(
 }
 
 describe("simulateDispatch 端到端", () => {
+  it("無前綴意圖階段：自然意圖命中時標明會提前 return", () => {
+    config.skills = [{ id: "weather", enabled: true, trigger: "", allowedUsers: [], config: {} }];
+    const r = simulateDispatch({ ...baseInput, chat: "u-personal", text: "台北天氣如何" });
+    const intents = r.stages.filter((s) => s.stage === "intent");
+    assert.equal(intents.length, 1);
+    assert.equal(intents[0].label, "自然意圖");
+    assert.match(intents[0].detail, /提前執行 weather/);
+  });
+
+  it("無前綴意圖階段：前綴後是別的技能觸發詞時跳過，交給前綴仲裁", () => {
+    config.skills = [
+      { id: "remind", enabled: true, trigger: "", allowedUsers: [], config: {} },
+      { id: "weather", enabled: true, trigger: "", allowedUsers: [], config: {} },
+    ];
+    const r = simulateDispatch({ ...baseInput, text: "阿寶請幫忙 提醒 我 明天會下雨嗎" });
+    const intents = r.stages.filter((s) => s.stage === "intent");
+    assert.equal(intents.length, 1);
+    assert.equal(intents[0].outcome, "skipped");
+  });
+
   it("空訊息給提示、不進任何流程", () => {
     const r = simulateDispatch({ ...baseInput, text: "   " });
     assert.equal(r.stages.length, 1);

@@ -116,14 +116,24 @@ export interface CoinPrice {
 }
 
 /** 組合幣價回覆；有金額時加算總值（純函式，可測試）。 */
-export function formatCryptoReply(name: string, p: CoinPrice, amount: number | null): string {
-  const base =
-    `${name} 即時價格：\nNT$ ${fmtMoney(p.twd, 0)}${fmtPct(p.twd_24h_change)}\n` +
-    `US$ ${fmtMoney(p.usd)}${fmtPct(p.usd_24h_change)}（24h）`;
+export function formatCryptoReply(
+  name: string,
+  p: CoinPrice,
+  amount: number | null,
+  target?: "TWD" | "USD",
+): string {
+  const twdLine = `NT$ ${fmtMoney(p.twd, 0)}${fmtPct(p.twd_24h_change)}`;
+  const usdLine = `US$ ${fmtMoney(p.usd)}${fmtPct(p.usd_24h_change)}（24h）`;
+  // 明確指定目標幣別時放在最前面（「2 eth 多少美金」不該跟「多少台幣」長一樣）。
+  const base = `${name} 即時價格：\n${target === "USD" ? `${usdLine}\n${twdLine}` : `${twdLine}\n${usdLine}`}`;
   if (amount === null) return base;
   const twdTotal = p.twd !== undefined ? amount * p.twd : undefined;
   const usdTotal = p.usd !== undefined ? amount * p.usd : undefined;
-  return `${base}\n${amount} 顆 ≈ NT$ ${fmtMoney(twdTotal, 0)}（US$ ${fmtMoney(usdTotal)}）`;
+  const total =
+    target === "USD"
+      ? `${amount} 顆 ≈ US$ ${fmtMoney(usdTotal)}（NT$ ${fmtMoney(twdTotal, 0)}）`
+      : `${amount} 顆 ≈ NT$ ${fmtMoney(twdTotal, 0)}（US$ ${fmtMoney(usdTotal)}）`;
+  return `${base}\n${total}`;
 }
 
 const cryptoSkill: SkillDefinition = {
@@ -165,6 +175,9 @@ const cryptoSkill: SkillDefinition = {
     const coin = resolveCoin(ctx.args);
     const amountMatch = ctx.args.match(/(\d+(?:\.\d+)?)/);
     const amount = amountMatch ? Number(amountMatch[1]) : null;
+    // 無前綴換算會把目標幣別放進 args（如「eth 2 USD」），前綴呼叫沒帶就照舊 TWD 優先。
+    const tm = /\b(TWD|USD)\b/i.exec(ctx.args);
+    const target = tm ? (tm[1].toUpperCase() as "TWD" | "USD") : undefined;
     const ttlMs = parseTtl(ctx.config.cacheTtl, 5);
     const cacheKey = `crypto-${coin.id}`;
     try {
@@ -180,7 +193,7 @@ const cryptoSkill: SkillDefinition = {
       const p = data[coin.id];
       if (!p || (p.twd === undefined && p.usd === undefined)) throw new Error("查無價格");
       logger.info("幣價查詢", { coin: coin.id, amount });
-      await ctx.reply(formatCryptoReply(coin.name, p, amount));
+      await ctx.reply(formatCryptoReply(coin.name, p, amount, target));
     } catch (error) {
       logger.error("幣價查詢失敗", { error: String(error) });
       await ctx.reply("幣價資料來源目前無法使用，請稍後再試。");

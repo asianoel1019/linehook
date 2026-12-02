@@ -225,7 +225,7 @@ X-Signature: <HMAC-SHA256(body, secret)>   # 或 ?token=<WEBHOOK_TOKEN> / Author
 
 ### 測試穩定性
 
-- `tests/run.mjs` 以 `--test-concurrency=4`（可用 `TEST_CONCURRENCY` 覆寫）限制平行檔數：
+- `tests/run.mjs` 以 `--test-concurrency=2`（可用 `TEST_CONCURRENCY` 覆寫）限制平行檔數：
   node 預設用 CPU 數-1，多核機器上會把 `scheduler-tasks` 這類真計時器測試壓到逾時。
 
 ### 規則模擬器（唯讀除錯）

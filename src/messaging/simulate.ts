@@ -15,14 +15,21 @@ import {
   matchSkillEntry,
   parseCommandInput,
   selectTriggerHit,
+  findNaturalIntent,
+  prefixClaimsOtherSkill,
   type TriggerHit,
 } from "./dispatch.js";
 import { SKILL_RATE_LIMIT_DEFAULT, SKILL_RATE_LIMIT_STRICT } from "./dispatch.js";
+import { parseConversion, conversionArgs } from "../skills/exchange-rate/index.js";
+import { parseCryptoConversion } from "../skills/crypto/index.js";
+import { parseFlightIntent, parseFlightNo } from "../skills/flight-status/index.js";
 import { resolveAutoReply } from "../skills/auto-reply/index.js";
 import { nowInTz } from "../time.js";
 
 export interface SimulateInput {
   text: string;
+  /** 平台（影響自然意圖的群組門檻；缺省視為個人）。 */
+  platform?: string;
   /** 對話／聊天識別（可留空 = 不限定）。 */
   chat: string;
   fromId: string;
@@ -34,7 +41,7 @@ export type SimulateOutcome = "hit" | "miss" | "blocked" | "skipped";
 
 export interface SimulateStage {
   /** 管線階段（前端分組與排序用）。 */
-  stage: "dedup" | "command" | "skill" | "forward";
+  stage: "dedup" | "command" | "intent" | "skill" | "forward";
   outcome: SimulateOutcome;
   /** 階段內的對象：技能名／指令／轉發目標。 */
   label: string;
@@ -128,6 +135,61 @@ export function simulateDispatch(input: SimulateInput): SimulateResult {
     });
   }
 
+  // ③ 無前綴意圖（與 runSkills 同順序、共用同一批純函式）：命中就提前 return，
+  //    後面的技能比對不會執行——除錯時最常卡在這裡（航班/換算捷徑搶走別的技能的子命令）。
+  if (!layer1) {
+    const intentText = prefix.hasPrefix && prefix.rest ? prefix.rest : text;
+    const claimed = prefix.hasPrefix && !!prefix.rest && prefixClaimsOtherSkill(prefix.rest);
+    if (claimed) {
+      stages.push({
+        stage: "intent",
+        outcome: "skipped",
+        label: "無前綴意圖",
+        detail: `前綴後開頭是其它技能的觸發詞（${intentText.slice(0, 12)}…），跳過換算/航班/自然意圖，交給前綴仲裁`,
+      });
+    } else {
+      const fx = parseConversion(intentText);
+      const cx = fx ? null : parseCryptoConversion(intentText);
+      if (fx) {
+        stages.push({
+          stage: "intent",
+          outcome: "hit",
+          label: "匯率自然換算",
+          detail: `命中 → 提前執行 exchange-rate，args「${conversionArgs(fx)}」，後面技能不會執行`,
+        });
+      } else if (cx) {
+        stages.push({
+          stage: "intent",
+          outcome: "hit",
+          label: "加密貨幣自然換算",
+          detail: `命中 → 提前執行 crypto，args「${cx.coin.key} ${cx.amount ?? ""} ${cx.target}」`,
+        });
+      } else {
+        const fn =
+          parseFlightIntent(intentText) ??
+          (prefix.hasPrefix && /航班|班機/.test(text) ? parseFlightNo(intentText) : null);
+        if (fn) {
+          stages.push({
+            stage: "intent",
+            outcome: "hit",
+            label: "航班班號捷徑",
+            detail: `命中 → 提前執行 flight-status（${fn.airline}${fn.number}），後面技能不會執行`,
+          });
+        } else {
+          const ni = findNaturalIntent(intentText, input.chat, input.fromId, input.platform ?? "line");
+          if (ni) {
+            stages.push({
+              stage: "intent",
+              outcome: "hit",
+              label: "自然意圖",
+              detail: `命中 → 提前執行 ${ni.id}，後面技能不會執行`,
+            });
+          }
+        }
+      }
+    }
+  }
+
   if (!layer1) {
     const prefixHits: TriggerHit[] = [];
     for (const skill of config.skills) {
@@ -212,7 +274,7 @@ export function simulateDispatch(input: SimulateInput): SimulateResult {
           parts.push(`${verdict.reason} → 實際不會送出`);
           outcome = "blocked";
         }
-      } else if (isSkillThrottledNow(skill.id, input.chat)) {
+      } else if (isSkillThrottledNow(skill.id, input.chat, input.fromId)) {
         const limit = SKILL_RATE_LIMIT_STRICT[skill.id] ?? SKILL_RATE_LIMIT_DEFAULT;
         parts.push(`但已達限流（每分 ${limit} 次）→ 實際不會執行`);
         outcome = "blocked";
@@ -274,6 +336,8 @@ function stageName(stage: SimulateStage["stage"]): string {
       return "去重";
     case "command":
       return "指令";
+    case "intent":
+      return "意圖";
     case "skill":
       return "技能";
     case "forward":

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { basename, resolve, sep } from "node:path";
+import { resolve, sep } from "node:path";
 import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { resolveLocalMediaPath } from "./messaging/media.js";
@@ -148,12 +148,19 @@ export function toPublicMediaUrl(source: string): string {
   return `${base()}/media/${exp}/${sig}/${encodeURIComponent(name)}`;
 }
 
-/** 依檔名解析公開媒體路徑的實際檔案（限上傳／快取目錄的直接子檔）。 */
+/**
+ * 依簽章路徑解析實際檔案（限上傳／快取目錄內）。
+ * 接受巢狀相對路徑（如天氣雷達圖 `weather/radar.png`），但擋掉絕對路徑、
+ * `..`、`\`、`\0` 與空段；最後仍以 resolve＋prefix 雙重確認沒有逃出 root。
+ */
 export function resolveMediaFile(name: string): string | null {
-  const safe = basename(name);
-  if (!safe || safe !== name || safe.includes("..")) return null;
+  const raw = String(name ?? "").replace(/\\/g, "/");
+  if (!raw || raw.startsWith("/") || raw.includes("..") || raw.includes("\0")) return null;
+  const parts = raw.split("/").filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => p === "." || p === "..")) return null;
+  const clean = parts.join("/");
   for (const root of [resolve(config.uploadsPath), resolve(config.cachePath)]) {
-    const candidate = resolve(root, safe);
+    const candidate = resolve(root, clean);
     const prefix = root.endsWith(sep) ? root : root + sep;
     if (!candidate.startsWith(prefix)) continue;
     if (existsSync(candidate)) return candidate;

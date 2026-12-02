@@ -45,6 +45,17 @@ describe("media-url", () => {
     assert.equal(verifyMediaSignature(exp, sig, "a.png", now), false);
   });
 
+  it("巢狀快取路徑（天氣雷達圖）可解析且不被遍歷", () => {
+    mkdirSync(join(config.cachePath, "weather"), { recursive: true });
+    writeFileSync(join(config.cachePath, "weather", "radar.png"), "png");
+    assert.equal(resolveMediaFile("weather/radar.png"), join(config.cachePath, "weather", "radar.png"));
+    const url = toPublicMediaUrl(join(config.cachePath, "weather", "radar.png"));
+    assert.match(url, /weather%2Fradar\.png/);
+    assert.equal(resolveMediaFile("../uploads/secret.png"), null);
+    assert.equal(resolveMediaFile("/etc/passwd"), null);
+    assert.equal(resolveMediaFile("weather\\..\\secret.png"), null);
+  });
+
   it("https 來源原樣回傳（不經過簽章）", () => {
     assert.equal(toPublicMediaUrl("https://cdn.example/x.png"), "https://cdn.example/x.png");
   });
